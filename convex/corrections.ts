@@ -1,6 +1,7 @@
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import { requireMember, requireOrgAdmin } from "./lib/guard";
+import { createNotification } from "./notifications";
 
 // Attendance corrections (PRD §4, §7).
 //
@@ -173,6 +174,18 @@ export const review = mutation({
       status: approve ? "approved" : "rejected",
       reviewedBy: admin._id,
       reviewedAt: Date.now(),
+    });
+
+    await createNotification(ctx, {
+      orgId,
+      memberId: c.memberId,
+      title: approve ? "Attendance Correction Approved" : "Attendance Correction Rejected",
+      body: `Your attendance correction request has been ${approve ? "approved" : "rejected"} by ${
+        admin.preferredName || admin.fullName
+      }.`,
+      kind: "correction.reviewed",
+      entityType: "corrections",
+      entityId: correctionId,
     });
   },
 });

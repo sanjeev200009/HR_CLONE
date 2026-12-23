@@ -11,15 +11,21 @@ import { useQuery } from "convex/react";
 import { api } from "../convex/_generated/api";
 import { Id } from "../convex/_generated/dataModel";
 import { s, c } from "./ui";
+import { BuddyPeekCard, FloatingBuddy } from "./AuraBuddy";
 import MyProfile from "./MyProfile";
 
 // Company directory. Read-only on mobile on purpose: giving feedback is a
 // considered act, and a phone list is where you look someone up, not where you
 // write an appraisal. The web dashboard has the full feedback flow.
 
-type Props = { orgId: Id<"organizations">; me: { fullName: string }; onSignOut: () => void };
+type Props = {
+  orgId: Id<"organizations">;
+  me: { fullName: string };
+  onSignOut: () => void;
+  onOpenMyInfo?: () => void;
+};
 
-export default function Team({ orgId, me, onSignOut }: Props) {
+export default function Team({ orgId, me, onSignOut, onOpenMyInfo }: Props) {
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState<Id<"members"> | null>(null);
   const [editing, setEditing] = useState(false);
@@ -29,36 +35,50 @@ export default function Team({ orgId, me, onSignOut }: Props) {
     return (
       <MyProfile
         orgId={orgId}
-        initial={{ fullName: me.fullName, phone: null, about: null, emergencyContact: null }}
         onDone={() => setEditing(false)}
+        onSignOut={onSignOut}
       />
     );
   }
   if (open) return <Person orgId={orgId} memberId={open} onBack={() => setOpen(null)} />;
 
   return (
-    <View style={s.screen}>
-      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end" }}>
-        <Text style={s.h1}>Team</Text>
-        <View style={{ flexDirection: "row", gap: 16, paddingBottom: 6 }}>
-          <TouchableOpacity onPress={() => setEditing(true)}>
-            <Text style={{ color: c.link, fontSize: 15, fontWeight: "500" }}>My profile</Text>
+    <View style={[s.screen, { backgroundColor: "transparent" }]}>
+      <View style={{ alignItems: "center", paddingTop: 4, paddingBottom: 4 }}>
+        <Text style={s.caption}>Directory & People</Text>
+        <Text style={[s.display, { marginTop: 4, textAlign: "center" }]}>Team</Text>
+        <View style={{ flexDirection: "row", gap: 10, marginTop: 10 }}>
+          <TouchableOpacity
+            style={s.buttonSecondary}
+            onPress={() => (onOpenMyInfo ? onOpenMyInfo() : setEditing(true))}
+          >
+            <Text style={s.buttonSecondaryText}>My Info</Text>
           </TouchableOpacity>
-          <TouchableOpacity onPress={onSignOut}>
-            <Text style={{ color: c.muted, fontSize: 15 }}>Sign out</Text>
+          <TouchableOpacity style={s.buttonSecondary} onPress={onSignOut}>
+            <Text style={[s.buttonSecondaryText, { color: c.ink2 }]}>Sign out</Text>
           </TouchableOpacity>
         </View>
       </View>
-      <TextInput
-        style={s.input}
-        value={search}
-        onChangeText={setSearch}
-        placeholder="Search name, title or department"
-        autoCapitalize="none"
-      />
+
+      <BuddyPeekCard
+        align="center"
+        variant="twins"
+        mood={search.trim() ? "curious" : "idle"}
+        cardStyle={[s.card, { marginTop: 0, padding: 12 }]}
+        containerStyle={{ marginTop: 58 }}
+      >
+        <TextInput
+          style={[s.input, { borderWidth: 0, paddingVertical: 6 }]}
+          value={search}
+          onChangeText={setSearch}
+          placeholder="Search name, title or department"
+          placeholderTextColor={c.ink3}
+          autoCapitalize="none"
+        />
+      </BuddyPeekCard>
 
       {people === undefined ? (
-        <ActivityIndicator style={{ marginTop: 24 }} />
+        <ActivityIndicator color={c.brand} style={{ marginTop: 24 }} />
       ) : (
         <FlatList
           style={{ marginTop: 8 }}
@@ -67,7 +87,10 @@ export default function Team({ orgId, me, onSignOut }: Props) {
           ListEmptyComponent={<Text style={s.muted}>Nobody matches that.</Text>}
           renderItem={({ item }) => (
             <TouchableOpacity style={s.row} onPress={() => setOpen(item._id)}>
-              <Text style={s.rowTitle}>{item.fullName}</Text>
+              <Text style={s.rowTitle}>
+                {item.fullName}
+                {item.employeeNumber ? ` · ${item.employeeNumber}` : ""}
+              </Text>
               <Text style={s.rowSub}>
                 {item.jobTitle ?? "—"}
                 {item.department ? ` · ${item.department}` : ""}
@@ -94,19 +117,24 @@ function Person({
   if (p === undefined) {
     return (
       <View style={[s.screen, { justifyContent: "center" }]}>
-        <ActivityIndicator />
+        <ActivityIndicator color={c.brand} />
       </View>
     );
   }
 
   return (
-    <View style={s.screen}>
+    <View style={[s.screen, { backgroundColor: "transparent" }]}>
       <TouchableOpacity onPress={onBack}>
         <Text style={{ color: c.link, fontSize: 15, marginBottom: 12 }}>← Team</Text>
       </TouchableOpacity>
 
-      <Text style={s.h1}>{p.fullName}</Text>
-      <Text style={s.muted}>{p.jobTitle ?? "—"}</Text>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
+        <View style={{ flex: 1 }}>
+          <Text style={s.h1}>{p.fullName}</Text>
+          <Text style={s.muted}>{p.jobTitle ?? "—"}</Text>
+        </View>
+        <FloatingBuddy character="twins" size={62} />
+      </View>
 
       <Text style={s.label}>Email</Text>
       <Text style={s.rowTitle}>{p.email}</Text>

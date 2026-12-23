@@ -4,6 +4,7 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "../convex/_generated/api";
 import { Id } from "../convex/_generated/dataModel";
 import { s, c } from "./ui";
+import { BarHopBuddy } from "./AuraBuddy";
 
 // The weekly timesheet, for the employee side of the submit/approve loop.
 //
@@ -22,11 +23,12 @@ export default function Week({ orgId }: Props) {
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [selectedDay, setSelectedDay] = useState(1);
 
   if (week === undefined) {
     return (
       <View style={{ paddingVertical: 24 }}>
-        <ActivityIndicator />
+        <ActivityIndicator color={c.brand} />
       </View>
     );
   }
@@ -53,6 +55,7 @@ export default function Week({ orgId }: Props) {
 
   return (
     <View style={s.card}>
+      <BarHopBuddy activeIndex={selectedDay} count={week.days.length} />
       <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
         <Text style={s.rowTitle}>Week of {week.weekStart}</Text>
         <View style={{ flexDirection: "row", gap: 14 }}>
@@ -75,11 +78,20 @@ export default function Week({ orgId }: Props) {
 
       <View style={{ marginTop: 14, gap: 4 }}>
         {week.days.map((d, i) => (
-          <View
+          <TouchableOpacity
             key={d.date}
-            style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}
+            onPress={() => setSelectedDay(i)}
+            style={{
+              flexDirection: "row",
+              justifyContent: "space-between",
+              alignItems: "center",
+              paddingVertical: 4,
+              paddingHorizontal: 6,
+              borderRadius: 8,
+              backgroundColor: selectedDay === i ? c.brandTint : "transparent",
+            }}
           >
-            <Text style={{ fontSize: 14, color: c.muted }}>
+            <Text style={{ fontSize: 14, color: selectedDay === i ? c.brand : c.muted }}>
               {DOW[i]} {d.date.slice(8)}
               {d.isHoliday ? " · holiday" : d.onLeave ? " · on leave" : ""}
             </Text>
@@ -87,14 +99,13 @@ export default function Week({ orgId }: Props) {
               style={{
                 fontSize: 14,
                 fontVariant: ["tabular-nums"],
-                // Honest zeros: a day with no hours prints 0h 00m, not a blank.
                 color: d.totalMs === 0 ? c.fine : c.text,
               }}
             >
               {d.openSession ? "still in" : fmt(d.totalMs)}
               {d.isLate ? " · late" : ""}
             </Text>
-          </View>
+          </TouchableOpacity>
         ))}
       </View>
 

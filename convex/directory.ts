@@ -1,6 +1,8 @@
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import { requireMember, requireOrgAdmin } from "./lib/guard";
+import { workDate } from "./lib/time";
+import { upcomingBirthdaysFrom } from "./lib/gallery";
 
 // Company directory and profile self-service.
 //
@@ -38,6 +40,8 @@ export const list = query({
       .map((m) => ({
         _id: m._id,
         fullName: m.fullName,
+        preferredName: m.preferredName ?? null,
+        employeeNumber: m.employeeNumber ?? null,
         email: m.email,
         phone: m.phone ?? null,
         jobTitle: m.jobTitle ?? null,
@@ -90,6 +94,8 @@ export const profile = query({
     return {
       _id: m._id,
       fullName: m.fullName,
+      preferredName: m.preferredName ?? null,
+      employeeNumber: m.employeeNumber ?? null,
       email: m.email,
       jobTitle: m.jobTitle ?? null,
       about: m.about ?? null,
@@ -107,6 +113,97 @@ export const profile = query({
 });
 
 /**
+ * Full Gallery HR "My Info" payload: Personal + Job information for the signed-in employee.
+ */
+export const myInfo = query({
+  args: { orgId: v.id("organizations") },
+  handler: async (ctx, { orgId }) => {
+    const m = await requireMember(ctx, orgId);
+    const dept = m.departmentId ? await ctx.db.get(m.departmentId) : null;
+    const manager = m.managerId ? await ctx.db.get(m.managerId) : null;
+    const workplace = m.workplaceId ? await ctx.db.get(m.workplaceId) : null;
+    const avatarUrl = m.avatarStorageId ? await ctx.storage.getUrl(m.avatarStorageId) : null;
+
+    const parts = m.fullName.trim().split(/\s+/);
+    const derivedFirst = m.firstName ?? parts[0] ?? "";
+    const derivedLast = m.lastName ?? (parts.length > 1 ? parts[parts.length - 1] : "");
+
+    return {
+      _id: m._id,
+      email: m.email,
+      role: m.role,
+      avatarUrl,
+      personal: {
+        initials: m.initials ?? null,
+        firstName: derivedFirst,
+        middleName: m.middleName ?? null,
+        lastName: derivedLast,
+        preferredName: m.preferredName ?? derivedFirst,
+        fullName: m.fullName,
+        title: m.title ?? null,
+        dateOfBirth: m.dateOfBirth ?? null,
+        phone: m.phone ?? null,
+        emergencyContact: m.emergencyContact ?? null,
+        about: m.about ?? null,
+      },
+      job: {
+        employeeNumber: m.employeeNumber ?? null,
+        clockEmployeeNumber: m.clockEmployeeNumber ?? m.employeeNumber ?? null,
+        clockCardNumber: m.clockCardNumber ?? null,
+        mspsNumber: m.mspsNumber ?? null,
+        hireDate: m.joinedOn ?? null,
+        employmentStatus: m.employmentStatus ?? "Confirmed",
+        epfNumber: m.epfNumber ?? null,
+        etfNumber: m.etfNumber ?? null,
+        jobTitle: m.jobTitle ?? null,
+        department: dept?.name ?? null,
+        managerName: manager?.fullName ?? null,
+        workplaceName: workplace?.name ?? null,
+      },
+    };
+  },
+});
+
+/** Upcoming Birthdays within the next 30 days (Gallery HR Home widget). */
+export const upcomingBirthdays = query({
+  args: { orgId: v.id("organizations"), windowDays: v.optional(v.number()) },
+  handler: async (ctx, { orgId, windowDays }) => {
+    await requireMember(ctx, orgId);
+    const org = (await ctx.db.get(orgId))!;
+    const todayIso = workDate(Date.now(), org.timezone);
+
+    const members = (
+      await ctx.db
+        .query("members")
+        .withIndex("by_org", (q) => q.eq("orgId", orgId))
+        .collect()
+    ).filter((m) => m.isActive);
+
+    const deps = new Map(
+      (
+        await ctx.db
+          .query("departments")
+          .withIndex("by_org", (q) => q.eq("orgId", orgId))
+          .collect()
+      ).map((d) => [d._id, d.name]),
+    );
+
+    return upcomingBirthdaysFrom(
+      members.map((m) => ({
+        _id: m._id,
+        fullName: m.fullName,
+        preferredName: m.preferredName,
+        jobTitle: m.jobTitle ?? null,
+        department: m.departmentId ? deps.get(m.departmentId) ?? null : null,
+        dateOfBirth: m.dateOfBirth,
+      })),
+      todayIso,
+      Math.min(windowDays ?? 30, 90),
+    );
+  },
+});
+
+/**
  * Edit your own profile.
  *
  * An employee may change what they present and how to reach them. They may NOT
@@ -118,6 +215,13 @@ export const updateMyProfile = mutation({
   args: {
     orgId: v.id("organizations"),
     fullName: v.optional(v.string()),
+    initials: v.optional(v.string()),
+    firstName: v.optional(v.string()),
+    middleName: v.optional(v.string()),
+    lastName: v.optional(v.string()),
+    preferredName: v.optional(v.string()),
+    title: v.optional(v.string()),
+    dateOfBirth: v.optional(v.string()),
     phone: v.optional(v.string()),
     about: v.optional(v.string()),
     emergencyContact: v.optional(v.string()),
@@ -129,12 +233,16 @@ export const updateMyProfile = mutation({
     if (patch.fullName !== undefined && !patch.fullName.trim()) {
       throw new Error("Your name cannot be empty");
     }
+    if (patch.dateOfBirth !== undefined && patch.dateOfBirth !== "" && !/^\d{4}-\d{2}-\d{2}$/.test(patch.dateOfBirth)) {
+      throw new Error("Date of birth must be YYYY-MM-DD");
+    }
     if ((patch.about ?? "").length > 500) {
       throw new Error("Keep the About text under 500 characters");
     }
 
     await ctx.db.patch(member._id, {
       ...patch,
+      dateOfBirth: patch.dateOfBirth === "" ? undefined : patch.dateOfBirth,
       fullName: patch.fullName?.trim() ?? member.fullName,
     });
   },
@@ -148,6 +256,20 @@ export const updateEmployment = mutation({
     jobTitle: v.optional(v.string()),
     managerId: v.optional(v.id("members")),
     joinedOn: v.optional(v.string()),
+    employeeNumber: v.optional(v.string()),
+    clockEmployeeNumber: v.optional(v.string()),
+    clockCardNumber: v.optional(v.string()),
+    mspsNumber: v.optional(v.string()),
+    employmentStatus: v.optional(
+      v.union(
+        v.literal("Probation"),
+        v.literal("Confirmed"),
+        v.literal("Contract"),
+        v.literal("Intern"),
+      ),
+    ),
+    epfNumber: v.optional(v.string()),
+    etfNumber: v.optional(v.string()),
   },
   handler: async (ctx, { orgId, memberId, ...patch }) => {
     const admin = await requireOrgAdmin(ctx, orgId);

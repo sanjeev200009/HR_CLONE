@@ -88,10 +88,32 @@ export default defineSchema({
     fullName: v.string(),
     phone: v.optional(v.string()),
     role: v.union(v.literal("employee"), v.literal("admin")),
-    // Directory + profile. Optional so every existing row stays valid.
+    // Directory + profile + Sri Lankan Gallery HR fields. Optional so every existing row stays valid.
+    employeeNumber: v.optional(v.string()), // e.g. "I004"
+    clockEmployeeNumber: v.optional(v.string()),
+    clockCardNumber: v.optional(v.string()),
+    mspsNumber: v.optional(v.string()),
+    initials: v.optional(v.string()),
+    firstName: v.optional(v.string()),
+    middleName: v.optional(v.string()),
+    lastName: v.optional(v.string()),
+    preferredName: v.optional(v.string()),
+    title: v.optional(v.string()), // "Mr.", "Ms.", "Dr."
+    dateOfBirth: v.optional(v.string()), // "YYYY-MM-DD"
+    employmentStatus: v.optional(
+      v.union(
+        v.literal("Probation"),
+        v.literal("Confirmed"),
+        v.literal("Contract"),
+        v.literal("Intern"),
+      ),
+    ),
+    epfNumber: v.optional(v.string()),
+    etfNumber: v.optional(v.string()),
+    attendanceRemindersEnabled: v.optional(v.boolean()),
     jobTitle: v.optional(v.string()),
     managerId: v.optional(v.id("members")), // reporting line, for approvals
-    joinedOn: v.optional(v.string()), // "YYYY-MM-DD"; drives leave pro-rating
+    joinedOn: v.optional(v.string()), // "YYYY-MM-DD"; drives leave pro-rating & hire date
     about: v.optional(v.string()),
     emergencyContact: v.optional(v.string()),
     avatarStorageId: v.optional(v.id("_storage")),
@@ -113,6 +135,25 @@ export default defineSchema({
     clockOutAt: v.optional(v.number()),
     clockIn: fix,
     clockOut: v.optional(fix),
+    mode: v.optional(v.union(v.literal("office"), v.literal("remote"))),
+    activityType: v.optional(
+      v.union(
+        v.literal("work_from_office"),
+        v.literal("work_from_home"),
+        v.literal("work_from_other"),
+      ),
+    ),
+    clockOutActivityType: v.optional(
+      v.union(
+        v.literal("work_from_office"),
+        v.literal("work_from_home"),
+        v.literal("work_from_other"),
+      ),
+    ),
+    remarks: v.optional(v.string()),
+    clockOutRemarks: v.optional(v.string()),
+    clockInPhotoStorageId: v.optional(v.id("_storage")),
+    clockOutPhotoStorageId: v.optional(v.id("_storage")),
     isLate: v.boolean(),
     device: v.optional(v.string()), // "android 14 / app 1.2.0"
     reminderSentAt: v.optional(v.number()), // so the sweep never double-notifies
@@ -218,6 +259,65 @@ export default defineSchema({
   })
     .index("by_org", ["orgId"])
     .index("by_org_date", ["orgId", "date"]),
+
+  // Short Leave (Sri Lankan HR staple: 1.5–2h morning/afternoon/custom permission)
+  shortLeaves: defineTable({
+    orgId: v.id("organizations"),
+    memberId: v.id("members"),
+    date: v.string(), // "YYYY-MM-DD", org-local
+    session: v.union(v.literal("morning"), v.literal("afternoon"), v.literal("custom")),
+    startTime: v.string(), // "HH:MM"
+    endTime: v.string(), // "HH:MM"
+    durationMinutes: v.number(),
+    reason: v.string(),
+    status: v.union(
+      v.literal("pending"),
+      v.literal("approved"),
+      v.literal("rejected"),
+      v.literal("cancelled"),
+    ),
+    reviewedBy: v.optional(v.id("members")),
+    reviewedAt: v.optional(v.number()),
+    reviewNote: v.optional(v.string()),
+  })
+    .index("by_org_status", ["orgId", "status"])
+    .index("by_member", ["memberId"])
+    .index("by_member_date", ["memberId", "date"]),
+
+  // In-app Notifications (approvals, rejections, new team requests, announcements)
+  notifications: defineTable({
+    orgId: v.id("organizations"),
+    memberId: v.id("members"),
+    title: v.string(),
+    body: v.string(),
+    kind: v.string(), // "leave.reviewed" | "shortLeave.reviewed" | "correction.reviewed" | ...
+    entityType: v.optional(v.string()),
+    entityId: v.optional(v.string()),
+    isRead: v.boolean(),
+    createdAt: v.number(),
+  })
+    .index("by_member", ["memberId"])
+    .index("by_member_unread", ["memberId", "isRead"]),
+
+  // Employee HR & Personal Documents (My Info -> Documents tab)
+  documents: defineTable({
+    orgId: v.id("organizations"),
+    memberId: v.id("members"),
+    title: v.string(),
+    category: v.union(
+      v.literal("letter"),
+      v.literal("id"),
+      v.literal("tax"),
+      v.literal("medical"),
+      v.literal("other"),
+    ),
+    storageId: v.id("_storage"),
+    fileName: v.string(),
+    uploadedBy: v.id("members"),
+    uploadedAt: v.number(),
+  })
+    .index("by_member", ["memberId"])
+    .index("by_org", ["orgId"]),
 
   // ---------------------------------------------------------------------------
   // Timesheets. Derived from attendance, not a second source of truth — a

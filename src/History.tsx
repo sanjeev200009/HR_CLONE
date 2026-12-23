@@ -1,18 +1,36 @@
 import { useState } from "react";
-import { ActivityIndicator, FlatList, Text, TextInput, TouchableOpacity, View } from "react-native";
+import {
+  ActivityIndicator,
+  FlatList,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from "react-native";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../convex/_generated/api";
 import { Id } from "../convex/_generated/dataModel";
-import { s, c } from "./ui";
+import { s, c, radius, shadowCard } from "./ui";
 import Week from "./Week";
 
-// Attendance history, plus the one write an employee is allowed to make about a
-// past day: asking an admin to correct it.
+// Gallery HR Timesheet Module:
+//   - Year selector (2025 / 2026) + Month selector (Jan .. Dec)
+//   - 6-Tile Monthly KPI Summary: W/H, Late, Overtime, Leave, No Pay, Invalid Attendance
+//   - "View Timesheet" toggle drilling into Weekly Submission (BarHopBuddy) + Daily Attendance
+//     log with Missed Clock-Out Correction Requests.
 
 type Props = { orgId: Id<"organizations">; timezone: string };
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
 export default function History({ orgId, timezone }: Props) {
-  const rows = useQuery(api.attendance.myHistory, { orgId });
+  const now = new Date();
+  const [year, setYear] = useState(now.getFullYear());
+  const [month, setMonth] = useState(now.getMonth() + 1); // 1..12
+  const [showDetails, setShowDetails] = useState(false);
+
+  const summary = useQuery(api.attendance.monthlySummary, { orgId, year, month });
   const pending = useQuery(api.corrections.mine, { orgId });
   const request = useMutation(api.corrections.request);
 
@@ -22,10 +40,10 @@ export default function History({ orgId, timezone }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
 
-  if (rows === undefined) {
+  if (summary === undefined) {
     return (
-      <View style={[s.screen, { justifyContent: "center" }]}>
-        <ActivityIndicator />
+      <View style={[s.screen, { backgroundColor: "transparent", justifyContent: "center" }]}>
+        <ActivityIndicator color={c.brand} />
       </View>
     );
   }
@@ -34,11 +52,9 @@ export default function History({ orgId, timezone }: Props) {
     (pending ?? []).filter((p) => p.status === "pending").map((p) => p.attendanceId),
   );
 
-  async function submit(row: NonNullable<typeof rows>[number]) {
+  async function submit(row: (typeof summary)["rows"][number]) {
     setError(null);
     try {
-      // "HH:MM" on that row's own work date, read in the org's timezone. Sent as an
-      // absolute instant so the server never has to guess a zone.
       const at = instantFor(row.workDate, outTime, timezone);
       await request({
         orgId,
@@ -56,26 +72,156 @@ export default function History({ orgId, timezone }: Props) {
     }
   }
 
+  const tiles = [
+    { label: "W/H", value: summary.workedHm, bg: c.stickyMint, ink: c.brandStrong, sub: c.brand },
+    { label: "Late", value: summary.lateHm, bg: c.stickyYellow, ink: c.warn, sub: c.warn },
+    { label: "Overtime", value: summary.overtimeHm, bg: c.stickySky, ink: c.info, sub: c.info },
+    { label: "Leave", value: `${summary.leaveDays} day(s)`, bg: c.stickyLilac, ink: c.violet, sub: c.violet },
+    { label: "No Pay", value: `${summary.noPayDays} day(s)`, bg: c.dangerSoft, ink: c.danger, sub: c.danger },
+    { label: "Invalid Attendance", value: `${summary.invalidDays} day(s)`, bg: c.surface, ink: c.ink, sub: c.ink2 },
+  ];
+
   return (
-    <View style={s.screen}>
+    <View style={[s.screen, { backgroundColor: "transparent" }]}>
       <FlatList
-        data={rows}
+        data={showDetails ? summary.rows : []}
+        keyExtractor={(r) => r._id}
+        contentContainerStyle={{ paddingBottom: 24 }}
         ListHeaderComponent={
           <>
-            <Text style={s.h1}>My hours</Text>
-            <Text style={s.muted}>This week, then every day recorded.</Text>
-            <Week orgId={orgId} />
-            <Text style={s.h2}>History</Text>
+            <View style={{ alignItems: "center", paddingTop: 4, paddingBottom: 8 }}>
+              <Text style={s.caption}>Attendance & Timesheet</Text>
+              <Text style={[s.display, { marginTop: 4, textAlign: "center" }]}>Timesheet</Text>
+            </View>
+
+            {/* Year Selector Strip */}
+            <View style={styles.selectorBar}>
+              <TouchableOpacity onPress={() => setYear((y) => y - 1)} style={styles.arrowBtn}>
+                <Text style={styles.arrowTxt}>‹</Text>
+              </TouchableOpacity>
+              <View style={{ flexDirection: "row", gap: 10 }}>
+                {[year - 1, year].map((y) => (
+                  <TouchableOpacity
+                    key={y}
+                    onPress={() => setYear(y)}
+                    style={[styles.selPill, y === year && styles.selPillYear]}
+                  >
+                    <Text style={[styles.selTxt, y === year && styles.selTxtOn]}>{y}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              <TouchableOpacity
+                onPress={() => setYear((y) => Math.min(now.getFullYear(), y + 1))}
+                style={styles.arrowBtn}
+              >
+                <Text style={styles.arrowTxt}>›</Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Month Selector Strip */}
+            <View style={[styles.selectorBar, { marginTop: 8 }]}>
+              <TouchableOpacity
+                onPress={() => {
+                  if (month === 1) {
+                    setMonth(12);
+                    setYear((y) => y - 1);
+                  } else setMonth((m) => m - 1);
+                }}
+                style={styles.arrowBtn}
+              >
+                <Text style={styles.arrowTxt}>‹</Text>
+              </TouchableOpacity>
+              <View style={{ flexDirection: "row", gap: 8 }}>
+                {[month === 1 ? 12 : month - 1, month].map((m) => (
+                  <TouchableOpacity
+                    key={m}
+                    onPress={() => setMonth(m)}
+                    style={[styles.selPill, m === month && styles.selPillMonth]}
+                  >
+                    <Text style={[styles.selTxt, m === month && styles.selTxtOn]}>
+                      {MONTHS[m - 1]}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              <TouchableOpacity
+                onPress={() => {
+                  if (month === 12) {
+                    setMonth(1);
+                    setYear((y) => y + 1);
+                  } else setMonth((m) => m + 1);
+                }}
+                style={styles.arrowBtn}
+              >
+                <Text style={styles.arrowTxt}>›</Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* 6-Tile Monthly KPI Summary Grid as Staggered Washi-Taped Muse Sticky Notes */}
+            <View style={styles.kpiGrid}>
+              {tiles.map((t, idx) => {
+                const tilts = ["-1.6deg", "1.4deg", "-1.2deg", "1.7deg", "-1deg", "1.2deg"];
+                return (
+                  <View
+                    key={t.label}
+                    style={[
+                      styles.kpiTile,
+                      {
+                        backgroundColor: t.bg,
+                        transform: [{ rotate: tilts[idx % tilts.length] }],
+                      },
+                    ]}
+                  >
+                    <View
+                      style={{
+                        position: "absolute",
+                        top: -6,
+                        alignSelf: "center",
+                        width: 40,
+                        height: 13,
+                        backgroundColor: "rgba(226, 219, 196, 0.78)",
+                        borderRadius: 2,
+                      }}
+                    />
+                    <Text style={[styles.kpiLabel, { color: t.sub }]}>{t.label}</Text>
+                    <Text style={[styles.kpiVal, { color: t.ink }]}>{t.value}</Text>
+                  </View>
+                );
+              })}
+            </View>
+
+            {/* View Timesheet / Hide Details CTA */}
+            <TouchableOpacity
+              onPress={() => setShowDetails((v) => !v)}
+              style={[s.button, { marginTop: 14 }]}
+            >
+              <Text style={s.buttonText}>
+                {showDetails ? "Hide Daily Timesheet" : "View Timesheet"}
+              </Text>
+            </TouchableOpacity>
+
+            {showDetails && (
+              <>
+                <Week orgId={orgId} />
+                <Text style={s.h2}>
+                  Daily records · {MONTHS[month - 1]} {year}
+                </Text>
+              </>
+            )}
           </>
         }
-        keyExtractor={(r) => r._id}
-        ListEmptyComponent={<Text style={s.muted}>Nothing recorded yet.</Text>}
+        ListEmptyComponent={
+          showDetails ? (
+            <Text style={s.muted}>No attendance recorded for {MONTHS[month - 1]} {year}.</Text>
+          ) : null
+        }
         renderItem={({ item }) => {
           const isEditing = editing === item._id;
           return (
             <View style={s.row}>
               <Text style={s.rowTitle}>
                 {item.workDate} · {fmt(item.workedMs)}
+                {item.mode === "remote" ? " · Remote" : ""}
               </Text>
               <Text style={s.rowSub}>
                 {time(item.clockInAt, timezone)} –{" "}
@@ -83,6 +229,7 @@ export default function History({ orgId, timezone }: Props) {
                 {item.isLate ? " · late" : ""}
                 {item.clockInStatus !== "verified" ? ` · ${item.clockInStatus}` : ""}
               </Text>
+              {item.remarks && <Text style={s.fine}>Note: {item.remarks}</Text>}
 
               {item.missedClockOut && !pendingFor.has(item._id) && (
                 <>
@@ -99,6 +246,7 @@ export default function History({ orgId, timezone }: Props) {
                         value={outTime}
                         onChangeText={setOutTime}
                         placeholder="17:30"
+                        placeholderTextColor={c.ink3}
                         keyboardType="numbers-and-punctuation"
                       />
                       <Text style={s.label}>Reason</Text>
@@ -107,6 +255,7 @@ export default function History({ orgId, timezone }: Props) {
                         value={reason}
                         onChangeText={setReason}
                         placeholder="Phone battery died"
+                        placeholderTextColor={c.ink3}
                       />
                       {error && <Text style={s.error}>{error}</Text>}
                       <TouchableOpacity style={s.button} onPress={() => submit(item)}>
@@ -121,7 +270,7 @@ export default function History({ orgId, timezone }: Props) {
               )}
 
               {pendingFor.has(item._id) && (
-                <Text style={s.fine}>Correction requested — waiting for your admin.</Text>
+                <Text style={s.fine}>Correction requested — waiting for approval.</Text>
               )}
               {done === item.workDate && <Text style={s.ok}>Correction sent.</Text>}
             </View>
@@ -132,13 +281,52 @@ export default function History({ orgId, timezone }: Props) {
   );
 }
 
-/**
- * Turn "17:30" on a given org-local date into an absolute instant.
- *
- * Done by probing: format a candidate UTC instant back into the target timezone and
- * correct by the difference. Two passes settle it even across a DST boundary, and it
- * avoids shipping a timezone library into the bundle for one input field.
- */
+const styles = StyleSheet.create({
+  selectorBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: c.surface,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: c.border,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    ...shadowCard,
+  },
+  arrowBtn: { paddingHorizontal: 10, paddingVertical: 2 },
+  arrowTxt: { fontSize: 20, fontWeight: "600", color: c.brand },
+  selPill: { paddingHorizontal: 16, paddingVertical: 6, borderRadius: radius.full },
+  selPillYear: { backgroundColor: c.brand },
+  selPillMonth: { backgroundColor: c.brandStrong },
+  selTxt: { fontSize: 14, fontWeight: "500", color: c.ink2 },
+  selTxtOn: { color: "#FFFFFF" },
+  kpiGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10,
+    marginTop: 14,
+  },
+  kpiTile: {
+    width: "48.4%",
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: c.border,
+    paddingVertical: 16,
+    paddingHorizontal: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    ...shadowCard,
+  },
+  kpiLabel: { fontSize: 12.5, fontWeight: "500", textAlign: "center" },
+  kpiVal: {
+    fontSize: 20,
+    fontWeight: "500",
+    marginTop: 5,
+    fontVariant: ["tabular-nums"],
+  },
+});
+
 function instantFor(workDate: string, hhmm: string, timezone: string): number {
   const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm.trim());
   if (!m) throw new Error("Enter the time as HH:MM, for example 17:30");
@@ -158,7 +346,7 @@ function instantFor(workDate: string, hhmm: string, timezone: string): number {
     }).formatToParts(new Date(guess));
     const gotH = Number(parts.find((p) => p.type === "hour")?.value ?? "0") % 24;
     const gotM = Number(parts.find((p) => p.type === "minute")?.value ?? "0");
-    const driftMin = (h * 60 + min) - (gotH * 60 + gotM);
+    const driftMin = h * 60 + min - (gotH * 60 + gotM);
     if (driftMin === 0) break;
     guess += driftMin * 60_000;
   }

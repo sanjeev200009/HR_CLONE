@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import { requireMember, requireOrgAdmin } from "./lib/guard";
 import { workDate, workedMs } from "./lib/time";
 import { weekStart, datesBetween } from "./lib/leave";
+import { createNotification } from "./notifications";
 
 // Weekly timesheets.
 //
@@ -201,9 +202,13 @@ export const review = mutation({
     note: v.optional(v.string()),
   },
   handler: async (ctx, { orgId, timesheetId, approve, note }) => {
-    const admin = await requireOrgAdmin(ctx, orgId);
+    const admin = await requireMember(ctx, orgId);
     const t = await ctx.db.get(timesheetId);
     if (!t || t.orgId !== orgId) throw new Error("Timesheet not found");
+    const emp = await ctx.db.get(t.memberId);
+    if (admin.role !== "admin" && emp?.managerId !== admin._id) {
+      throw new Error("Admin or direct manager only");
+    }
     if (t.status !== "submitted") throw new Error(`That timesheet is ${t.status}`);
     if (t.memberId === admin._id) {
       throw new Error("You cannot approve your own timesheet");
@@ -218,6 +223,18 @@ export const review = mutation({
       reviewedBy: admin._id,
       reviewedAt: Date.now(),
       reviewNote: note?.trim() || undefined,
+    });
+
+    await createNotification(ctx, {
+      orgId,
+      memberId: t.memberId,
+      title: approve ? "Timesheet Approved" : "Timesheet Sent Back",
+      body: `Your timesheet for week of ${t.weekStart} has been ${
+        approve ? "approved" : "rejected"
+      } by ${admin.preferredName || admin.fullName}${note?.trim() ? `: ${note.trim()}` : "."}`,
+      kind: "timesheet.reviewed",
+      entityType: "timesheets",
+      entityId: timesheetId,
     });
 
     await ctx.db.insert("auditLogs", {

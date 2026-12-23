@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import { Doc, Id } from "./_generated/dataModel";
 import { requireMember, requireOrgAdmin } from "./lib/guard";
 import { enqueue, templates } from "./email";
+import { createNotification } from "./notifications";
 import { workDate } from "./lib/time";
 import {
   countLeaveDays,
@@ -221,6 +222,26 @@ export const request = mutation({
           orgName: org.name,
         });
         await enqueue(ctx, { orgId, to: a.email, kind: "leave.requested", ...mail });
+        await createNotification(ctx, {
+          orgId,
+          memberId: a._id,
+          title: "New Leave Request",
+          body: `${member.fullName} requested ${days}d ${type.name} (${startDate}).`,
+          kind: "leave.requested",
+          entityType: "leaveRequests",
+          entityId: id,
+        });
+      }
+      if (member.managerId && member.managerId !== member._id && !admins.some((a) => a._id === member.managerId)) {
+        await createNotification(ctx, {
+          orgId,
+          memberId: member.managerId,
+          title: "New Leave Request",
+          body: `${member.fullName} requested ${days}d ${type.name} (${startDate}).`,
+          kind: "leave.requested",
+          entityType: "leaveRequests",
+          entityId: id,
+        });
       }
     }
 
@@ -375,19 +396,26 @@ export const review = mutation({
     note: v.optional(v.string()),
   },
   handler: async (ctx, { orgId, requestId, approve, note }) => {
-    const admin = await requireOrgAdmin(ctx, orgId);
+    const reviewer = await requireMember(ctx, orgId);
     const org = (await ctx.db.get(orgId))!;
 
     const r = await ctx.db.get(requestId);
     if (!r || r.orgId !== orgId) throw new Error("Leave request not found");
     if (r.status !== "pending") throw new Error(`That request is already ${r.status}`);
 
-    // An admin cannot sign off their own leave. Gallery HR's model has one admin
-    // per small company, so this is a real constraint rather than a formality —
-    // it is why requests can also be reviewed by a manager below.
-    if (r.memberId === admin._id) {
+    // Both org admins AND the employee's direct manager can approve (matching Gallery HR).
+    const employeeDoc = await ctx.db.get(r.memberId);
+    const canReview =
+      reviewer.role === "admin" ||
+      (employeeDoc !== null && employeeDoc.managerId === reviewer._id);
+    if (!canReview) throw new Error("Admin or direct manager only");
+
+    // Nobody may sign off their own leave.
+    if (r.memberId === reviewer._id) {
       throw new Error("You cannot approve your own leave — another admin must review it");
     }
+
+    const admin = reviewer;
 
     if (approve) {
       // Re-check the balance at approval time. Entitlement accrues monthly and
@@ -446,6 +474,17 @@ export const review = mutation({
         orgName: org.name,
       });
       await enqueue(ctx, { orgId, to: employee.email, kind: "leave.reviewed", ...mail });
+      await createNotification(ctx, {
+        orgId,
+        memberId: employee._id,
+        title: approve ? "Leave Request Approved" : "Leave Request Rejected",
+        body: `Your request for ${type.name} leave (${r.startDate}) has been ${
+          approve ? "approved" : "rejected"
+        } by ${admin.preferredName || admin.fullName}${note?.trim() ? `: ${note.trim()}` : "."}`,
+        kind: "leave.reviewed",
+        entityType: "leaveRequests",
+        entityId: requestId,
+      });
     }
   },
 });

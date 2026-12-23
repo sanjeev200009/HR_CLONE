@@ -37,13 +37,23 @@ async function setup(t: ReturnType<typeof convexTest>, radiusM = 100) {
 
 const signedIn = (t: ReturnType<typeof convexTest>) => t.withIdentity({ subject: "user_e" });
 
+const WFO = "work_from_office" as const;
+
 describe("clock in / out state machine", () => {
+  test("clock-in without selecting an activity type is refused (prevents accidental office check-in)", async () => {
+    const t = convexTest(schema);
+    const { orgId } = await setup(t);
+    await expect(
+      signedIn(t).mutation(api.attendance.clockIn, { orgId, fix: OFFICE }),
+    ).rejects.toThrow(/select an activity type/i);
+  });
+
   test("a second clock-in is refused", async () => {
     const t = convexTest(schema);
     const { orgId } = await setup(t);
-    await signedIn(t).mutation(api.attendance.clockIn, { orgId, fix: OFFICE });
+    await signedIn(t).mutation(api.attendance.clockIn, { orgId, fix: OFFICE, activityType: WFO });
     await expect(
-      signedIn(t).mutation(api.attendance.clockIn, { orgId, fix: OFFICE }),
+      signedIn(t).mutation(api.attendance.clockIn, { orgId, fix: OFFICE, activityType: WFO }),
     ).rejects.toThrow(/already clocked in/i);
   });
 
@@ -51,27 +61,28 @@ describe("clock in / out state machine", () => {
     const t = convexTest(schema);
     const { orgId } = await setup(t);
     await expect(
-      signedIn(t).mutation(api.attendance.clockOut, { orgId, fix: OFFICE }),
+      signedIn(t).mutation(api.attendance.clockOut, { orgId, fix: OFFICE, activityType: WFO }),
     ).rejects.toThrow(/not clocked in/i);
   });
 
   test("in, out, then in again is allowed — PRD §7 permits several sessions a day", async () => {
     const t = convexTest(schema);
     const { orgId } = await setup(t);
-    await signedIn(t).mutation(api.attendance.clockIn, { orgId, fix: OFFICE });
-    await signedIn(t).mutation(api.attendance.clockOut, { orgId, fix: OFFICE });
-    await signedIn(t).mutation(api.attendance.clockIn, { orgId, fix: OFFICE });
+    await signedIn(t).mutation(api.attendance.clockIn, { orgId, fix: OFFICE, activityType: WFO });
+    await signedIn(t).mutation(api.attendance.clockOut, { orgId, fix: OFFICE, activityType: WFO });
+    await signedIn(t).mutation(api.attendance.clockIn, { orgId, fix: OFFICE, activityType: "work_from_home" });
 
     const today = await signedIn(t).query(api.attendance.today, { orgId });
     expect(today.sessions).toBe(2);
     expect(today.isClockedIn).toBe(true);
+    expect(today.activeActivityType).toBe("work_from_home");
   });
 
   test("today reflects clocked-out state after the round trip", async () => {
     const t = convexTest(schema);
     const { orgId } = await setup(t);
-    await signedIn(t).mutation(api.attendance.clockIn, { orgId, fix: OFFICE });
-    await signedIn(t).mutation(api.attendance.clockOut, { orgId, fix: OFFICE });
+    await signedIn(t).mutation(api.attendance.clockIn, { orgId, fix: OFFICE, activityType: WFO });
+    await signedIn(t).mutation(api.attendance.clockOut, { orgId, fix: OFFICE, activityType: WFO });
     const today = await signedIn(t).query(api.attendance.today, { orgId });
     expect(today.isClockedIn).toBe(false);
     expect(today.since).toBeNull();
@@ -83,7 +94,7 @@ describe("the GPS verdict is decided by the server", () => {
     const t = convexTest(schema);
     const { orgId } = await setup(t);
     const r = await signedIn(t).mutation(api.attendance.clockIn, {
-      orgId, fix: { ...OFFICE, accuracyM: 12 },
+      orgId, fix: { ...OFFICE, accuracyM: 12 }, activityType: WFO,
     });
     expect(r?.clockIn.status).toBe("verified");
     expect(r?.clockIn.distanceM).toBeLessThan(5);
@@ -93,7 +104,7 @@ describe("the GPS verdict is decided by the server", () => {
     const t = convexTest(schema);
     const { orgId } = await setup(t);
     const r = await signedIn(t).mutation(api.attendance.clockIn, {
-      orgId, fix: { ...FAR, accuracyM: 12 },
+      orgId, fix: { ...FAR, accuracyM: 12 }, activityType: WFO,
     });
     expect(r?.clockIn.status).toBe("out_of_range");
     expect(r?.clockIn.distanceM).toBeGreaterThan(1000);
@@ -105,7 +116,7 @@ describe("the GPS verdict is decided by the server", () => {
     const t = convexTest(schema);
     const { orgId } = await setup(t);
     const r = await signedIn(t).mutation(api.attendance.clockIn, {
-      orgId, fix: { ...OFFICE, accuracyM: 2000 },
+      orgId, fix: { ...OFFICE, accuracyM: 2000 }, activityType: WFO,
     });
     expect(r?.clockIn.status).toBe("low_accuracy");
   });
@@ -114,7 +125,7 @@ describe("the GPS verdict is decided by the server", () => {
     const t = convexTest(schema);
     const { orgId } = await setup(t);
     const r = await signedIn(t).mutation(api.attendance.clockIn, {
-      orgId, fix: { ...OFFICE, accuracyM: 3, isMocked: true },
+      orgId, fix: { ...OFFICE, accuracyM: 3, isMocked: true }, activityType: WFO,
     });
     expect(r?.clockIn.status).toBe("suspect_mocked");
   });
@@ -124,7 +135,7 @@ describe("the GPS verdict is decided by the server", () => {
     // phone setting; recording it as verified would be a lie.
     const t = convexTest(schema);
     const { orgId } = await setup(t);
-    const r = await signedIn(t).mutation(api.attendance.clockIn, { orgId, fix: {} });
+    const r = await signedIn(t).mutation(api.attendance.clockIn, { orgId, fix: {}, activityType: WFO });
     expect(r?.clockIn.status).toBe("no_location");
     expect(r?.clockIn.distanceM).toBeUndefined();
   });
@@ -137,6 +148,7 @@ describe("the GPS verdict is decided by the server", () => {
     await expect(
       signedIn(t).mutation(api.attendance.clockIn, {
         orgId,
+        activityType: WFO,
         fix: { ...FAR, status: "verified" } as never,
       }),
     ).rejects.toThrow();

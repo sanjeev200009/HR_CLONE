@@ -48,20 +48,41 @@ GPS does not prove presence. Ranked by effort, MVP takes the first four:
 | Play Integrity API (rooted / tampered device) | yes — the one with teeth |
 | rotating signed workplace QR (PRD §6) | no — only if a customer asks |
 
-## Status (2026-10-31)
+## Status (2026-12-15)
 
-**Scope changed on request**: the user chose a full Gallery HR clone over
-attendance-only, reversing the earlier decision. PRD §14/§15 argue against it
-(simplicity was the differentiator) — the concern was raised twice and
-overruled, which is the user's call. Leave, directory, timesheets and feedback
-are now built. Payroll is NOT: Sri Lankan EPF/ETF/PAYE is statutory compliance
-and the rates need confirming rather than guessing.
+**Scope history:** originally built as attendance-only (simplicity as the
+differentiator), then expanded on request into a full SME HR suite: **leave,
+directory, timesheets, feedback, and a payroll preview engine** are now built.
+Note that payroll (`convex/payroll.ts` / `convex/lib/payroll.ts` /
+`web/app/payroll`) implements integer-cent EPF/ETF and configurable PAYE bands
+with immutable pay runs, **but is preview-only** — Sri Lankan statutory outputs
+(EPF C-Form, ETF R4, APIT schedules, SLIPS bank files, gratuity, and overtime
+pre-approval) still need to be built and reviewed by a qualified payroll
+specialist before customer statutory filing.
 
+Core phases 1–6 and M1–M5 plus the expanded HR modules are **built and
+typechecked**: shared Convex backend, Expo employee app (5 tabs), Next.js admin
++ platform dashboard, and **143 test cases** across 6 test files
+(`tests/*.test.ts`).
 
-Phases 1-6 and M1-M5 are **built, typechecked and pushed**: shared Convex backend,
-Expo employee app, Next.js admin + platform dashboard, 49 passing tests.
+### Next strategic direction (documented 2026-12-15)
+Three strategy and architecture specs now guide the next build phases:
+- **[AURA-DESIGN.md](./AURA-DESIGN.md)** — AURA design guidelines (*Whiteboard — a calm workspace*, Career141 green `#165B42`, `#F6F7F9` canvas, floating white boards, sticky-note rules, AURA AI-only glow) applied to the Expo mobile app (`src/ui.tsx`, `src/AuraGuide.tsx`).
+- **[hr-consultant-review.md](./hr-consultant-review.md)** — Sri Lankan SME HR
+  audit: phone/OTP login, Sinhala/Tamil UI, shift templates & rosters, offline
+  queue, kiosk + biometric import, Sri Lankan leave pack, PDPA notice, and
+  payroll compliance requirements.
+- **[automation-ai-analysis.md](./automation-ai-analysis.md)** — End-to-end
+  workflow automation (target: HR admin time from 30–55 h/mo down to <8 h/mo),
+  additional event-driven tracking, multi-layer trust scoring, AI agents
+  (exceptions, month-end close, conversational scheduling, shift backfilling,
+  WhatsApp + voice self-service), and 2026 market benchmarks.
+- **[dual-experience-design.md](./dual-experience-design.md)** — Shared
+  experience/token/copy layer powering two selectable versions (**Modern &
+  Engaging** and **Professional**) on top of one identical backend, with strict
+  rules keeping payslips/legal docs professional and parity-tested.
 
-Outstanding, in the order it matters:
+### Outstanding operational items (in priority order)
 1. **Activate the Convex integration in the Clerk dashboard** and confirm sign-in
    end to end on a real device. Until then Clerk authenticates but Convex rejects
    the token.
@@ -69,10 +90,11 @@ Outstanding, in the order it matters:
    mock-location app installed, duplicate clock-in. The unit tests cover the
    server's half of each; none of it has touched real Android.
 3. **Play Integrity** — in the GPS trust ladder below but not yet wired.
-4. **M0 REA recon** — blocked: no APK, and galleryerp.com serves a Plesk
-   placeholder, so there is no web bundle either.
-5. Relax the Clerk password rule (min 15 chars, required) — it will not survive
-   contact with shop-floor staff.
+4. **Auth & workforce accessibility** — relax the Clerk 15-character password
+   rule and add phone-number OTP login + Sinhala/Tamil so shop-floor and field
+   staff without email can actually sign in.
+5. **Label/gate payroll as preview** until statutory outputs and specialist
+   sign-off are complete.
 
 ## Phases — web
 1. **Foundation** — `npm create convex`, `convex/schema.ts` pushed, Clerk Convex
@@ -110,14 +132,17 @@ Starts after web phase 3, reusing the same Convex deployment and the same guards
   airplane mode mid-clock, mock-location app installed, timezone, duplicate clock-in.
   Then EAS build + internal track.
 
-## Explicitly out of MVP
+## Originally out of MVP (historical)
 Payroll, leave, recruitment, shifts, company directory, timesheets, QR verification,
 payment gateway, continuous tracking, Excel export (CSV only), iOS build, offline queue
 (Convex retries on reconnect), biometric unlock, in-app maps, Clerk Organizations.
 
-**Scope warning:** Gallery HR's app has leave, directory, timesheet and feedback. PRD
-§14 bans all four. Copying their feature list rebuilds the bloated HRIS this product
-exists to undercut, and throws away the §15 differentiator.
+*Note (2026-12-15):* Leave, directory, timesheets, feedback, and a payroll preview
+engine were subsequently added. Continuous background tracking and Clerk
+Organizations remain permanently out of scope; shifts, offline queue, kiosk/QR,
+and compliant statutory payroll are now planned in
+[automation-ai-analysis.md](./automation-ai-analysis.md) and
+[hr-consultant-review.md](./hr-consultant-review.md).
 
 ## Rules engine (MVP = 4 settings per org)
 `expectedStart`, `graceMinutes`, `expectedEnd`, `minHours`. Late = clock_in > start + grace.

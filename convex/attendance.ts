@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import { Doc, Id } from "./_generated/dataModel";
 import { requireMember, distanceM } from "./lib/guard";
 import { isLate, workDate, workedMs, isMissedClockOut } from "./lib/time";
+import { computeMonthlyKpis, formatHmDuration } from "./lib/gallery";
 
 // The attendance core. Everything the employee app can do.
 //
@@ -49,6 +50,7 @@ function verdict(
   fix: FixArg,
   workplace: Doc<"workplaces"> | null,
   maxAccuracyM: number,
+  mode: "office" | "remote" = "office",
 ) {
   const base = {
     lat: fix.lat,
@@ -64,6 +66,11 @@ function verdict(
   }
   if (fix.accuracyM !== undefined && fix.accuracyM > maxAccuracyM) {
     return { ...base, status: "low_accuracy" as VerifyStatus };
+  }
+  if (mode === "remote") {
+    // Remote / field clock-in records exact GPS coordinates without penalising distance from office
+    const d = workplace ? Math.round(distanceM(fix.lat, fix.lng, workplace.lat, workplace.lng)) : undefined;
+    return { ...base, distanceM: d, status: "verified" as VerifyStatus };
   }
   if (!workplace) {
     // No workplace assigned: we can store the fix but cannot verify it against
@@ -89,9 +96,29 @@ async function openRecord(ctx: QueryCtx | MutationCtx, memberId: Id<"members">) 
     .unique();
 }
 
+const activityTypeValidator = v.union(
+  v.literal("work_from_office"),
+  v.literal("work_from_home"),
+  v.literal("work_from_other"),
+);
+
+type ActivityType = "work_from_office" | "work_from_home" | "work_from_other";
+
+function modeFromActivity(act: ActivityType): "office" | "remote" {
+  return act === "work_from_office" ? "office" : "remote";
+}
+
 export const clockIn = mutation({
-  args: { orgId: v.id("organizations"), fix: fixArg, device: v.optional(v.string()) },
-  handler: async (ctx, { orgId, fix, device }) => {
+  args: {
+    orgId: v.id("organizations"),
+    fix: fixArg,
+    device: v.optional(v.string()),
+    activityType: v.optional(activityTypeValidator),
+    mode: v.optional(v.union(v.literal("office"), v.literal("remote"))),
+    remarks: v.optional(v.string()),
+    photoStorageId: v.optional(v.id("_storage")),
+  },
+  handler: async (ctx, { orgId, fix, device, activityType, mode, remarks, photoStorageId }) => {
     const member = await requireMember(ctx, orgId);
     const org = (await ctx.db.get(orgId))!;
 
@@ -101,9 +128,19 @@ export const clockIn = mutation({
       throw new Error("You are already clocked in. Clock out first.");
     }
 
+    const resolvedActivity: ActivityType | null =
+      activityType ??
+      (mode === "office" ? "work_from_office" : mode === "remote" ? "work_from_home" : null);
+    if (!resolvedActivity) {
+      throw new Error(
+        "Please select an activity type (Work from Office, Work from Home, or Work from Other Location).",
+      );
+    }
+
     const at = Date.now(); // authoritative; the device clock is never used
+    const clockMode = modeFromActivity(resolvedActivity);
     const workplace = member.workplaceId ? await ctx.db.get(member.workplaceId) : null;
-    const clockInFix = verdict(fix, workplace, org.maxAccuracyM);
+    const clockInFix = verdict(fix, workplace, org.maxAccuracyM, clockMode);
 
     // Holidays and weekends are never late — see lib/time.ts isLate.
     const holidays = new Set(
@@ -122,6 +159,10 @@ export const clockIn = mutation({
       workDate: workDate(at, org.timezone),
       clockInAt: at,
       clockIn: clockInFix,
+      mode: clockMode,
+      activityType: resolvedActivity,
+      remarks: remarks?.trim() || undefined,
+      clockInPhotoStorageId: photoStorageId,
       isLate: isLate(at, org, holidays),
       device,
     });
@@ -131,7 +172,7 @@ export const clockIn = mutation({
       action: "attendance.clockIn",
       entityType: "attendance",
       entityId: id,
-      metadata: { status: clockInFix.status },
+      metadata: { status: clockInFix.status, mode: clockMode, activityType: resolvedActivity },
     });
 
     return await ctx.db.get(id);
@@ -139,20 +180,36 @@ export const clockIn = mutation({
 });
 
 export const clockOut = mutation({
-  args: { orgId: v.id("organizations"), fix: fixArg },
-  handler: async (ctx, { orgId, fix }) => {
+  args: {
+    orgId: v.id("organizations"),
+    fix: fixArg,
+    activityType: v.optional(activityTypeValidator),
+    remarks: v.optional(v.string()),
+    photoStorageId: v.optional(v.id("_storage")),
+  },
+  handler: async (ctx, { orgId, fix, activityType, remarks, photoStorageId }) => {
     const member = await requireMember(ctx, orgId);
     const org = (await ctx.db.get(orgId))!;
 
     const open = await openRecord(ctx, member._id);
     if (!open) throw new Error("You are not clocked in.");
 
+    if (!activityType) {
+      throw new Error(
+        "Please select an activity type (Work from Office, Work from Home, or Work from Other Location) to check out.",
+      );
+    }
+
     const at = Date.now();
+    const outMode = modeFromActivity(activityType);
     const workplace = open.workplaceId ? await ctx.db.get(open.workplaceId) : null;
 
     await ctx.db.patch(open._id, {
       clockOutAt: at,
-      clockOut: verdict(fix, workplace, org.maxAccuracyM),
+      clockOut: verdict(fix, workplace, org.maxAccuracyM, outMode),
+      clockOutActivityType: activityType,
+      clockOutRemarks: remarks?.trim() || undefined,
+      clockOutPhotoStorageId: photoStorageId,
     });
 
     await ctx.db.insert("auditLogs", {
@@ -160,9 +217,29 @@ export const clockOut = mutation({
       action: "attendance.clockOut",
       entityType: "attendance",
       entityId: open._id,
+      metadata: { activityType },
     });
 
     return await ctx.db.get(open._id);
+  },
+});
+
+/** Short-lived upload URL for optional Clock-In / Clock-Out selfie photo. */
+export const clockPhotoUploadUrl = mutation({
+  args: { orgId: v.id("organizations") },
+  handler: async (ctx, { orgId }) => {
+    await requireMember(ctx, orgId);
+    return await ctx.storage.generateUploadUrl();
+  },
+});
+
+/** Toggle Gallery HR "Enable Attendance Reminders" per employee. */
+export const setAttendanceReminders = mutation({
+  args: { orgId: v.id("organizations"), enabled: v.boolean() },
+  handler: async (ctx, { orgId, enabled }) => {
+    const member = await requireMember(ctx, orgId);
+    await ctx.db.patch(member._id, { attendanceRemindersEnabled: enabled });
+    return enabled;
   },
 });
 
@@ -191,24 +268,179 @@ export const today = query({
     const totalMs = records.reduce((sum, r) => sum + workedMs(r, now), 0);
 
     const workplace = member.workplaceId ? await ctx.db.get(member.workplaceId) : null;
+    const latestFix = open?.clockIn ?? records.at(-1)?.clockOut ?? null;
+
+    // Fetch latest overall clocking (even if earlier day) for "Your last clocking details"
+    const latestOverall = await ctx.db
+      .query("attendance")
+      .withIndex("by_member_date", (q) => q.eq("memberId", member._id))
+      .order("desc")
+      .first();
+
+    const lastClocking = latestOverall
+      ? latestOverall.clockOutAt !== undefined
+        ? {
+            action: "out" as const,
+            at: latestOverall.clockOutAt,
+            workDate: latestOverall.workDate,
+            mode: latestOverall.mode ?? ("office" as const),
+            activityType:
+              latestOverall.clockOutActivityType ??
+              latestOverall.activityType ??
+              (latestOverall.mode === "remote" ? ("work_from_home" as const) : ("work_from_office" as const)),
+            status: latestOverall.clockOut?.status ?? latestOverall.clockIn.status,
+            remarks: latestOverall.clockOutRemarks ?? latestOverall.remarks ?? null,
+          }
+        : {
+            action: "in" as const,
+            at: latestOverall.clockInAt,
+            workDate: latestOverall.workDate,
+            mode: latestOverall.mode ?? ("office" as const),
+            activityType:
+              latestOverall.activityType ??
+              (latestOverall.mode === "remote" ? ("work_from_home" as const) : ("work_from_office" as const)),
+            status: latestOverall.clockIn.status,
+            remarks: latestOverall.remarks ?? null,
+          }
+      : null;
 
     return {
       serverNow: now, // the screen's clock follows the server, not the device
       workDate: date,
       timezone: org.timezone,
       isClockedIn: open !== null,
+      activeMode: open?.mode ?? null,
+      activeActivityType:
+        open?.activityType ??
+        (open ? (open.mode === "remote" ? "work_from_home" : "work_from_office") : null),
       since: open?.clockInAt ?? null,
-      lastStatus: open?.clockIn.status ?? records.at(-1)?.clockOut?.status ?? null,
+      lastStatus: latestFix?.status ?? null,
+      lastDistanceM: latestFix?.distanceM ?? null,
+      lastAccuracyM: latestFix?.accuracyM ?? null,
+      lastLat: latestFix?.lat ?? null,
+      lastLng: latestFix?.lng ?? null,
+      lastClocking,
+      attendanceRemindersEnabled: member.attendanceRemindersEnabled !== false,
       totalMs,
       sessions: records.length,
       isLate: records.some((r) => r.isLate),
       expectedStart: org.expectedStart,
       expectedEnd: org.expectedEnd,
+      graceMinutes: org.graceMinutes,
       minHours: org.minHours,
       maxAccuracyM: org.maxAccuracyM,
+      weekendDays: org.weekendDays ?? [0, 6],
       workplace: workplace
-        ? { name: workplace.name, lat: workplace.lat, lng: workplace.lng, radiusM: workplace.radiusM }
+        ? {
+            name: workplace.name,
+            address: workplace.address ?? null,
+            lat: workplace.lat,
+            lng: workplace.lng,
+            radiusM: workplace.radiusM,
+          }
         : null,
+    };
+  },
+});
+
+/**
+ * Gallery HR Monthly Timesheet Dashboard:
+ *   6 KPI tiles (W/H, Late, Overtime, Leave, No Pay, Invalid Attendance) + month's daily records.
+ */
+export const monthlySummary = query({
+  args: {
+    orgId: v.id("organizations"),
+    year: v.number(),
+    month: v.number(), // 1..12
+  },
+  handler: async (ctx, { orgId, year, month }) => {
+    const member = await requireMember(ctx, orgId);
+    const org = (await ctx.db.get(orgId))!;
+    const now = Date.now();
+    const todayIso = workDate(now, org.timezone);
+    const ym = `${year}-${String(month).padStart(2, "0")}`;
+
+    const allAtt = await ctx.db
+      .query("attendance")
+      .withIndex("by_member_date", (q) => q.eq("memberId", member._id))
+      .collect();
+    const monthAtt = allAtt.filter((r) => r.workDate.startsWith(ym));
+
+    const holidays = new Set(
+      (
+        await ctx.db
+          .query("holidays")
+          .withIndex("by_org", (q) => q.eq("orgId", orgId))
+          .collect()
+      ).map((h) => h.date),
+    );
+
+    const leaveTypes = new Map(
+      (
+        await ctx.db
+          .query("leaveTypes")
+          .withIndex("by_org", (q) => q.eq("orgId", orgId))
+          .collect()
+      ).map((t) => [t._id, t]),
+    );
+
+    const leaves = (
+      await ctx.db
+        .query("leaveRequests")
+        .withIndex("by_member", (q) => q.eq("memberId", member._id))
+        .collect()
+    )
+      .filter((r) => r.status === "approved")
+      .map((r) => ({
+        startDate: r.startDate,
+        endDate: r.endDate,
+        days: r.days,
+        isPaid: leaveTypes.get(r.leaveTypeId)?.isPaid ?? true,
+        halfDay: r.halfDay,
+      }));
+
+    const kpis = computeMonthlyKpis({
+      year,
+      month,
+      todayIso,
+      nowMs: now,
+      org,
+      holidays,
+      attendance: monthAtt.map((r) => ({
+        workDate: r.workDate,
+        clockInAt: r.clockInAt,
+        clockOutAt: r.clockOutAt,
+        mode: r.mode,
+        clockInStatus: r.clockIn.status,
+        clockOutStatus: r.clockOut?.status,
+      })),
+      approvedLeaves: leaves,
+      joinedOn: member.joinedOn,
+    });
+
+    return {
+      year,
+      month,
+      timezone: org.timezone,
+      ...kpis,
+      workedHm: formatHmDuration(kpis.workedMinutes),
+      lateHm: formatHmDuration(kpis.lateMinutes),
+      overtimeHm: formatHmDuration(kpis.overtimeMinutes),
+      rows: monthAtt
+        .sort((a, b) => (a.workDate < b.workDate ? 1 : -1))
+        .map((r) => ({
+          _id: r._id,
+          workDate: r.workDate,
+          clockInAt: r.clockInAt,
+          clockOutAt: r.clockOutAt ?? null,
+          workedMs: workedMs(r, now),
+          isLate: r.isLate,
+          mode: r.mode ?? "office",
+          remarks: r.remarks ?? null,
+          missedClockOut: isMissedClockOut(r, now, org.timezone),
+          clockInStatus: r.clockIn.status,
+          clockOutStatus: r.clockOut?.status ?? null,
+        })),
     };
   },
 });

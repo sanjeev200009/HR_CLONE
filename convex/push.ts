@@ -74,6 +74,8 @@ export const dueReminders = internalQuery({
       ).filter((r) => r.clockOutAt === undefined && r.reminderSentAt === undefined);
 
       for (const record of open) {
+        const m = await ctx.db.get(record.memberId);
+        if (m && m.attendanceRemindersEnabled === false) continue;
         const tokens = await ctx.db
           .query("pushTokens")
           .withIndex("by_member", (q) => q.eq("memberId", record.memberId))

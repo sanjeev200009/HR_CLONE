@@ -367,20 +367,22 @@ export const runPayslips = query({
  * that is about to change.
  */
 export const myPayslips = query({
-  args: { orgId: v.id("organizations") },
-  handler: async (ctx, { orgId }) => {
+  args: { orgId: v.id("organizations"), year: v.optional(v.number()) },
+  handler: async (ctx, { orgId, year }) => {
     const member = await requireMember(ctx, orgId);
+    const org = (await ctx.db.get(orgId))!;
     const rows = await ctx.db
       .query("payslips")
       .withIndex("by_member", (q) => q.eq("memberId", member._id))
       .order("desc")
-      .take(36);
+      .take(48);
 
     const out = [];
     for (const p of rows) {
+      if (year !== undefined && !p.period.startsWith(String(year))) continue;
       const run = await ctx.db.get(p.payRunId);
       if (run?.status !== "finalised") continue;
-      out.push({ ...p, finalisedAt: run.finalisedAt ?? null });
+      out.push({ ...p, orgName: org.name, finalisedAt: run.finalisedAt ?? null });
     }
     return out;
   },

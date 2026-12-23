@@ -22,6 +22,12 @@ export const me = query({
       if (!m.isActive) continue;
       const org = await ctx.db.get(m.orgId);
       if (!org || org.status !== "active") continue;
+      const dept = m.departmentId ? await ctx.db.get(m.departmentId) : null;
+      const orgMembers = await ctx.db
+        .query("members")
+        .withIndex("by_org", (q) => q.eq("orgId", m.orgId))
+        .collect();
+      const hasDirectReports = orgMembers.some((o) => o.isActive && o.managerId === m._id);
       out.push({
         memberId: m._id,
         orgId: m.orgId,
@@ -29,7 +35,12 @@ export const me = query({
         timezone: org.timezone,
         role: m.role,
         fullName: m.fullName,
+        preferredName: m.preferredName ?? m.fullName.split(" ")[0] ?? m.fullName,
+        employeeNumber: m.employeeNumber ?? null,
+        jobTitle: m.jobTitle ?? null,
+        departmentName: dept?.name ?? null,
         workplaceId: m.workplaceId,
+        hasDirectReports,
       });
     }
     return out;

@@ -18,7 +18,7 @@ export default function App() {
   return (
     <ClerkProvider publishableKey={publishableKey} tokenCache={tokenCache}>
       <ConvexProviderWithClerk client={convex} useAuth={useAuth}>
-        <StatusBar style="auto" />
+        <StatusBar style="dark" />
         <Gate />
       </ConvexProviderWithClerk>
     </ClerkProvider>

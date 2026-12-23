@@ -1,187 +1,323 @@
 import { StyleSheet } from "react-native";
 
-// The design system, taken from the reference: soft lilac ground, white cards on
-// generous radii, one lavender and one butter accent, ink for the single primary
-// action. Minimal, warm, and quiet enough to read at a factory gate.
+// AURA design guidelines adapted for AttendanceHR mobile (docs/AURA-DESIGN.md).
 //
-// Two rules kept from the earlier art direction, because they are about truth
-// rather than taste:
-//   - colour goes on DATA and state, never on chrome for decoration
-//   - every figure is tabular, so a column of times does not jitter as it ticks
+// Calm #F6F7F9 whiteboard canvas, crisp #FFFFFF floating boards, Career141 green
+// (#165B42) primary actions, paired status tints, and light/regular/medium
+// typography (300/400/500 — never heavy or shouty).
+// AURA colours (aura1..aura4) are reserved STRICTLY for AI elements.
 
 export const c = {
-  // ground + surfaces
-  bg: "#F4F1F8", // warm pale lilac, not grey
+  // Crisp Porcelain Light Canvas & clean surfaces (calm AURA / Muse restraint)
+  canvas: "#F8FAF9",
   surface: "#FFFFFF",
-  sunken: "#EEEAF6",
+  surface2: "#EEF2F0",
+  surface3: "#E3EAE6",
+  border: "#E3EAE6",
+  borderStrong: "#CFDAD3",
 
-  // ink
-  text: "#141318",
-  muted: "#6E6880",
-  fine: "#6B6579",
-  border: "#E7E2F0",
+  // Ink
+  ink: "#141C18",
+  ink2: "#64716A",
+  ink3: "#8C9892",
+  marker: "#1E2C25",
   onDark: "#FFFFFF",
 
-  // the two accents
-  lilac: "#C9C0F2",
-  lilacSoft: "#E9E5FB",
-  lilacInk: "#4A3F86",
-  butter: "#FBE5A2",
-  butterSoft: "#FEF4D4",
-  butterInk: "#7A5B10",
+  // Brand (Calm Muted Forest-Sage)
+  brand: "#275842",
+  brandStrong: "#1B4030",
+  brandSoft: "#E3EDE7",
+  brandTint: "#F1F6F3",
+  brandLeaf: "#3E7B5F",
 
-  // state. Deliberately muted to sit inside the palette rather than shout.
-  in: "#2F7D5B", // clocked in / verified
-  inBg: "#DEF0E6",
-  warn: "#9A6B12",
-  warnBg: "#FDF0D6",
-  error: "#B4384A",
-  errorBg: "#FBE4E7",
-  link: "#5B4BC4",
+  // Status (desaturated paper tints)
+  info: "#2C6F8E",
+  infoSoft: "#E3EFF6",
+  warn: "#8E681E",
+  warnSoft: "#F9F0D9",
+  danger: "#C94A40",
+  dangerSoft: "#FBE9E7",
+  success: "#2F7A54",
+  successSoft: "#E1F0E7",
+  violet: "#5E4B9B",
+  violetSoft: "#ECE7F8",
 
-  // kept so older call sites still resolve
-  out: "#141318",
-  outBg: "#EEEAF6",
-};
+  // Muse Sticky Notes (warm desaturated paper pastels)
+  stickyYellow: "#FAF1C4",
+  stickyMint: "#DCEEE2",
+  stickySky: "#DCEBF7",
+  stickyPink: "#F8E1DE",
+  stickyLilac: "#E9E2F8",
 
-/** One soft lift. Used sparingly — only on cards that float above the ground. */
-const lift = {
-  shadowColor: "#2B2440",
-  shadowOpacity: 0.06,
-  shadowRadius: 18,
-  shadowOffset: { width: 0, height: 6 },
+  // AURA (AI accents aligned with calm Muse sage)
+  aura1: "#4B7A63",
+  aura2: "#3A6B54",
+  aura3: "#22D3C5",
+  aura4: "#8CF55A",
+  auraNight: "#141B18",
+
+  // Semantic aliases
+  bg: "#ECF2ED",
+  sunken: "#E4ECE6",
+  text: "#1B2420",
+  muted: "#53615A",
+  fine: "#83918A",
+  in: "#2F7A54",
+  inBg: "#E1F0E7",
+  warnBg: "#F9F0D9",
+  error: "#C94A40",
+  errorBg: "#FBE9E7",
+  link: "#3A6B54",
+  out: "#1B2420",
+  outBg: "#E4ECE6",
+} as const;
+
+export const radius = {
+  xs: 6,
+  sm: 10,
+  md: 16,
+  lg: 24,
+  xl: 32,
+  full: 999,
+} as const;
+
+export const shadowCard = {
+  shadowColor: "#0F171F",
+  shadowOpacity: 0.045,
+  shadowRadius: 16,
+  shadowOffset: { width: 0, height: 5 },
   elevation: 2,
 };
 
+export const shadowFloat = {
+  shadowColor: "#0F171F",
+  shadowOpacity: 0.08,
+  shadowRadius: 24,
+  shadowOffset: { width: 0, height: 10 },
+  elevation: 5,
+};
+
+export const shadowSticky = {
+  shadowColor: "#4D400D",
+  shadowOpacity: 0.09,
+  shadowRadius: 10,
+  shadowOffset: { width: 0, height: 4 },
+  elevation: 2,
+};
+
+export const shadowAura = {
+  shadowColor: "#6B54FF",
+  shadowOpacity: 0.16,
+  shadowRadius: 20,
+  shadowOffset: { width: 0, height: 6 },
+  elevation: 4,
+};
+
+export const lift = shadowCard;
+
 export const s = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: c.bg, padding: 22 },
+  screen: { flex: 1, backgroundColor: c.canvas, paddingHorizontal: 20, paddingTop: 14 },
 
-  // Type. The headline is large and light, the way the reference sets it.
-  h1: { fontSize: 32, fontWeight: "600", color: c.text, letterSpacing: -0.6 },
-  h2: { fontSize: 18, fontWeight: "600", color: c.text, marginTop: 26, marginBottom: 10 },
-  muted: { fontSize: 15, color: c.muted, marginTop: 4 },
-  fine: { fontSize: 13, color: c.fine, marginTop: 8, lineHeight: 18 },
-  label: { fontSize: 13, color: c.muted, marginBottom: 8, marginTop: 16, fontWeight: "500" },
+  // Refined AURA typography: light (300) for hero/headings, regular (400) for body,
+  // medium (500) for labels & actions — calm, balanced, never overly bold.
+  display: { fontSize: 28, fontWeight: "300", color: c.ink, letterSpacing: -0.6, lineHeight: 35 },
+  h1: { fontSize: 25, fontWeight: "400", color: c.ink, letterSpacing: -0.5, lineHeight: 32 },
+  h2: { fontSize: 16, fontWeight: "500", color: c.ink, letterSpacing: -0.1, marginTop: 22, marginBottom: 10 },
+  h3: { fontSize: 15, fontWeight: "500", color: c.ink, letterSpacing: -0.1 },
+  body: { fontSize: 14.5, fontWeight: "400", color: c.ink, lineHeight: 21 },
+  muted: { fontSize: 13.5, fontWeight: "400", color: c.ink2, marginTop: 4, lineHeight: 19 },
+  fine: { fontSize: 12, fontWeight: "400", color: c.ink3, marginTop: 5, lineHeight: 17 },
+  label: { fontSize: 12.5, fontWeight: "500", color: c.ink2, marginBottom: 6, marginTop: 14 },
+  caption: {
+    fontSize: 11,
+    fontWeight: "500",
+    color: c.ink3,
+    letterSpacing: 0.5,
+    textTransform: "uppercase",
+  },
 
-  // The clock face and the day's total: the two figures the app exists to show.
+  // Hero clock and KPI numbers — tabular so digits stay rock-steady as time ticks.
   clock: {
-    fontSize: 60,
+    fontSize: 50,
     fontWeight: "300",
-    color: c.text,
-    letterSpacing: -2,
+    color: c.ink,
+    letterSpacing: -1.6,
     fontVariant: ["tabular-nums"],
+    textAlign: "center",
   },
   big: {
-    fontSize: 36,
-    fontWeight: "600",
-    color: c.text,
-    letterSpacing: -1,
+    fontSize: 26,
+    fontWeight: "500",
+    color: c.ink,
+    letterSpacing: -0.6,
     fontVariant: ["tabular-nums"],
   },
 
-  // Status pill.
-  pill: { alignSelf: "flex-start", borderRadius: 999, paddingHorizontal: 14, paddingVertical: 7 },
-  pillIn: { backgroundColor: c.inBg },
-  pillOut: { backgroundColor: c.sunken },
-  pillText: { fontSize: 13, fontWeight: "600", color: c.text },
+  // Status pills
+  pill: {
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    borderRadius: radius.full,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+  },
+  pillIn: { backgroundColor: c.successSoft },
+  pillOut: { backgroundColor: c.surface2 },
+  pillBrand: { backgroundColor: c.brandSoft },
+  pillWarn: { backgroundColor: c.warnSoft },
+  pillDanger: { backgroundColor: c.dangerSoft },
+  pillInfo: { backgroundColor: c.infoSoft },
+  pillText: { fontSize: 12, fontWeight: "500", color: c.ink },
 
+  // Inputs
   input: {
     backgroundColor: c.surface,
     borderWidth: 1,
     borderColor: c.border,
-    borderRadius: 16,
-    paddingHorizontal: 16,
-    paddingVertical: 15,
-    fontSize: 16,
-    color: c.text,
+    borderRadius: radius.md,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 14.5,
+    fontWeight: "400",
+    color: c.ink,
   },
 
-  // The one filled action, in ink, fully rounded.
+  // Primary Career141 green button
   button: {
-    backgroundColor: c.text,
-    borderRadius: 999,
-    paddingVertical: 17,
+    backgroundColor: c.brand,
+    borderRadius: radius.full,
+    paddingVertical: 14,
+    paddingHorizontal: 20,
     alignItems: "center",
-    marginTop: 22,
+    justifyContent: "center",
+    marginTop: 18,
   },
-  buttonText: { color: c.onDark, fontSize: 16, fontWeight: "600" },
+  buttonSecondary: {
+    backgroundColor: c.surface,
+    borderWidth: 1,
+    borderColor: c.borderStrong,
+    borderRadius: radius.full,
+    paddingVertical: 9,
+    paddingHorizontal: 15,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  buttonText: { color: c.onDark, fontSize: 14.5, fontWeight: "500", letterSpacing: 0.1 },
+  buttonSecondaryText: { color: c.ink, fontSize: 13, fontWeight: "500" },
 
-  // The clock action. Deliberately oversized: pressed twice a day, often
-  // one-handed, sometimes in a hurry at a gate.
+  // Clock primary action — refined medium weight, balanced pill proportions
   bigButton: {
-    borderRadius: 32,
-    paddingVertical: 26,
+    borderRadius: radius.full,
+    paddingVertical: 16,
+    paddingHorizontal: 24,
+    flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    ...lift,
+    gap: 8,
+    ...shadowCard,
   },
-  bigButtonText: { color: c.onDark, fontSize: 22, fontWeight: "700", letterSpacing: -0.3 },
-  buttonIn: { backgroundColor: c.text },
-  buttonOut: { backgroundColor: c.text },
+  bigButtonText: { color: c.onDark, fontSize: 16, fontWeight: "500", letterSpacing: 0.1 },
+  buttonIn: { backgroundColor: c.brand },
+  buttonOut: { backgroundColor: c.brandStrong },
 
-  // Cards. White on lilac, generous radius, one soft lift.
-  card: { backgroundColor: c.surface, borderRadius: 26, padding: 20, marginTop: 14, ...lift },
-  cardLilac: { backgroundColor: c.lilacSoft, borderRadius: 26, padding: 20, marginTop: 14 },
-  cardButter: { backgroundColor: c.butterSoft, borderRadius: 26, padding: 20, marginTop: 14 },
-  cardInk: { backgroundColor: c.text, borderRadius: 26, padding: 20, marginTop: 14 },
+  // Floating white boards
+  board: {
+    backgroundColor: c.surface,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: c.border,
+    padding: 20,
+    marginTop: 14,
+    ...shadowCard,
+  },
+  card: {
+    backgroundColor: c.surface,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: c.border,
+    padding: 18,
+    marginTop: 12,
+    ...shadowCard,
+  },
 
-  // A tile in the two-up action grid.
-  tile: { flex: 1, borderRadius: 26, padding: 18, minHeight: 132, justifyContent: "space-between" },
+  // Symmetrical metric tile
+  tile: {
+    flex: 1,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: c.border,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
 
-  /** The round icon chip that leads a tile or a list row. */
   iconChip: {
-    width: 42,
-    height: 42,
-    borderRadius: 999,
+    width: 34,
+    height: 34,
+    borderRadius: radius.full,
     alignItems: "center",
     justifyContent: "center",
   },
-  iconChipText: { fontSize: 18 },
+  iconChipText: { fontSize: 15 },
 
-  // List rows sit on their own white capsule rather than sharing a ruled table.
+  // List rows
   row: {
     backgroundColor: c.surface,
-    borderRadius: 20,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: c.border,
     paddingHorizontal: 16,
     paddingVertical: 14,
     marginTop: 10,
   },
-  rowTitle: { fontSize: 15, fontWeight: "600", color: c.text },
-  rowSub: { fontSize: 13, color: c.muted, marginTop: 3 },
+  rowTitle: { fontSize: 14.5, fontWeight: "500", color: c.ink },
+  rowSub: { fontSize: 13, fontWeight: "400", color: c.ink2, marginTop: 3, lineHeight: 18 },
 
+  // Selector chips
   chip: {
     backgroundColor: c.surface,
     borderWidth: 1,
     borderColor: c.border,
-    borderRadius: 999,
-    paddingHorizontal: 16,
-    paddingVertical: 9,
+    borderRadius: radius.full,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
   },
-  chipOn: { backgroundColor: c.lilac, borderColor: c.lilac },
-  chipText: { fontSize: 14, color: c.muted },
-  chipTextOn: { fontSize: 14, color: c.lilacInk, fontWeight: "600" },
+  chipOn: { backgroundColor: c.brandSoft, borderColor: c.brand },
+  chipText: { fontSize: 13, fontWeight: "400", color: c.ink2 },
+  chipTextOn: { fontSize: 13, fontWeight: "500", color: c.brand },
 
-  link: { color: c.link, fontSize: 15, marginTop: 20, textAlign: "center", fontWeight: "500" },
-  ok: { color: c.in, fontSize: 14, marginTop: 12, fontWeight: "500" },
-  warn: { color: c.warn, fontSize: 14, marginTop: 12, fontWeight: "500" },
-  error: { color: c.error, fontSize: 14, marginTop: 14, fontWeight: "500" },
+  // Feedback text
+  link: { color: c.brand, fontSize: 14, marginTop: 16, textAlign: "center", fontWeight: "500" },
+  ok: { color: c.success, fontSize: 13, marginTop: 10, fontWeight: "500" },
+  warn: { color: c.warn, fontSize: 13, marginTop: 10, fontWeight: "400" },
+  error: { color: c.danger, fontSize: 13, marginTop: 12, fontWeight: "500" },
 
-  // The floating tab bar from the reference: a white capsule lifted off the
-  // ground rather than a rule across the bottom.
+  // Floating pill tab bar with matching emojis + refined labels
   tabBar: {
     flexDirection: "row",
     backgroundColor: c.surface,
-    borderRadius: 999,
-    marginHorizontal: 16,
-    marginBottom: 14,
+    borderRadius: radius.full,
+    borderWidth: 1,
+    borderColor: c.border,
+    marginHorizontal: 14,
+    marginBottom: 12,
     paddingHorizontal: 6,
     paddingVertical: 6,
-    ...lift,
+    ...shadowFloat,
   },
-  tab: { flex: 1, borderRadius: 999, paddingVertical: 11, alignItems: "center" },
-  tabOn: { backgroundColor: c.lilacSoft },
-  tabText: { fontSize: 12, fontWeight: "500", color: c.muted },
-  tabTextOn: { fontSize: 12, fontWeight: "700", color: c.lilacInk },
+  tab: {
+    flex: 1,
+    borderRadius: radius.full,
+    paddingVertical: 7,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 2,
+  },
+  tabOn: { backgroundColor: c.brandSoft },
+  tabEmoji: { fontSize: 16, lineHeight: 19 },
+  tabText: { fontSize: 11, fontWeight: "400", color: c.ink2 },
+  tabTextOn: { fontSize: 11, fontWeight: "600", color: c.brand },
 });
-
-export { lift };
